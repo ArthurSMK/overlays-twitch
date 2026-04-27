@@ -40,8 +40,7 @@
         <div id="status" class="status-conexao">Conectando ao chat da Twitch nativamente...</div>
 
         <div class="player-box">
-            <h4 style="margin-top: 0; color: #FD0041; margin-bottom: 5px;">Monitor de Áudio (Voz Feminina PT-PT)</h4>
-            <audio id="playerGoogle" controls style="width: 100%;"></audio>
+            <h4 style="margin-top: 0; color: #FD0041; margin-bottom: 5px;">Monitor de Áudio (Google pt-BR)</h4>
             <div id="avisoVoz" class="aviso-voz">Aguardando pergunta...</div>
         </div>
         
@@ -76,8 +75,6 @@
         const canal_broadcast = new BroadcastChannel('coletiva_arthur');
         let fila = [];
         let perguntaAtivaId = null; 
-        
-        const playerGoogle = document.getElementById('playerGoogle');
         const avisoVoz = document.getElementById('avisoVoz');
 
         // ==========================================
@@ -101,15 +98,7 @@
             historicoPosts.unshift(novoPost); 
             localStorage.setItem('smk_social_posts', JSON.stringify(historicoPosts));
 
-            canal_broadcast.postMessage({
-                acao: 'post_social',
-                id: novoPost.id, 
-                nome: nome,
-                texto: texto,
-                tipo: tipo,
-                hora: horaFormatada
-            });
-
+            canal_broadcast.postMessage({ acao: 'post_social', id: novoPost.id, nome: nome, texto: texto, tipo: tipo, hora: horaFormatada });
             const abaAtiva = document.querySelector('.filtros-sociais button.ativo').id.replace('btn-', '');
             filtrarPosts(abaAtiva);
         }
@@ -176,38 +165,48 @@
         filtrarPosts('hoje');
 
         // ==========================================
-        // MOTOR DE VOZ: GOOGLE BLINDADO (dict-chrome-ex)
+        // MOTOR DE VOZ NATIVO (GOOGLE pt-BR)
         // ==========================================
+        // Garante que o Chrome carregue o catálogo de vozes
+        window.speechSynthesis.onvoiceschanged = () => { console.log("Vozes do sistema prontas."); };
+
         function narrarTextoNoPainel(nome, pergunta) {
+            // Corta qualquer áudio que estiver tocando
+            window.speechSynthesis.cancel();
+
             let perguntaLimpa = pergunta.replace(/(?:https?|ftp):\/\/[\n\S]+/g, 'link bloqueado');
-            let textoParaFalar = `A repórter ${nome} perguntou: ${perguntaLimpa}`;
-            if (textoParaFalar.length > 190) textoParaFalar = textoParaFalar.substring(0, 190) + "...";
+            let textoParaFalar = `O repórter ${nome} perguntou: ${perguntaLimpa}`;
             
-            // Rota da extensão oficial do Google. Praticamente impossível ser bloqueada.
-            const urlGoogle = `https://translate.googleapis.com/translate_tts?client=dict-chrome-ex&ie=UTF-8&tl=pt-PT&q=${encodeURIComponent(textoParaFalar)}`;
+            let msg = new SpeechSynthesisUtterance(textoParaFalar);
+            msg.lang = 'pt-BR';
             
-            avisoVoz.style.color = '#00E676';
-            avisoVoz.innerText = "🎤 Repórter Falando...";
+            // Puxa a voz oficial do Google no Brasil
+            let vozes = window.speechSynthesis.getVoices();
+            let vozBR = vozes.find(v => v.name.includes('Google português do Brasil')) || vozes.find(v => v.lang === 'pt-BR');
             
-            playerGoogle.removeAttribute('src');
-            playerGoogle.load();
-            playerGoogle.src = urlGoogle;
+            if (vozBR) {
+                msg.voice = vozBR;
+            }
             
-            playerGoogle.play().catch(e => {
-                console.warn("Rota principal falhou, acionando motor nativo...", e);
-                // O Paraquedas: Se a URL falhar, o navegador lê sozinho pra não te deixar na mão.
-                window.speechSynthesis.cancel();
-                let msg = new SpeechSynthesisUtterance(textoParaFalar);
-                msg.lang = 'pt-PT';
-                window.speechSynthesis.speak(msg);
-                avisoVoz.style.color = '#ff9800';
-                avisoVoz.innerText = "⚠️ Rota de emergência ativada!";
-            });
-            
-            playerGoogle.onended = () => {
+            msg.rate = 1.05; // Velocidade de locutor
+
+            msg.onstart = () => {
+                avisoVoz.style.color = '#00E676';
+                avisoVoz.innerText = "🎤 Repórter BR Falando...";
+            };
+
+            msg.onend = () => {
                 avisoVoz.style.color = '#888';
                 avisoVoz.innerText = "Aguardando pergunta...";
             };
+
+            msg.onerror = (e) => {
+                avisoVoz.style.color = '#ff3333';
+                avisoVoz.innerText = "❌ Erro ao falar. Navegador bloqueou o áudio.";
+                console.error(e);
+            };
+
+            window.speechSynthesis.speak(msg);
         }
 
         // ==========================================
@@ -294,14 +293,15 @@
         function esconderOverlay() {
             perguntaAtivaId = null;
             canal_broadcast.postMessage({ acao: 'esconder' });
-            playerGoogle.pause(); playerGoogle.currentTime = 0;
+            window.speechSynthesis.cancel();
             avisoVoz.style.color = '#888'; avisoVoz.innerText = "Aguardando pergunta...";
             renderizarFila();
         }
         function enviarEstado(mensagem, badge, reporter) {
             perguntaAtivaId = null; 
             canal_broadcast.postMessage({ acao: 'mostrar', reporter: reporter, pergunta: mensagem, badge: badge });
-            playerGoogle.pause(); avisoVoz.innerText = "Mensagem enviada."; renderizarFila();
+            window.speechSynthesis.cancel();
+            avisoVoz.innerText = "Mensagem enviada."; renderizarFila();
         }
         function removerDaFila(id) {
             fila = fila.filter(q => q.id !== id);
