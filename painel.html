@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <title>Painel da Transmissão</title>
+    <style>
+        body { font-family: Arial, sans-serif; background: #1a1a1a; color: white; padding: 20px; }
+        .container { max-width: 600px; margin: 0 auto; background: #2a2a2a; padding: 20px; border-radius: 8px; border-top: 4px solid #FD0041; }
+        button { background: #FD0041; color: black; border: none; padding: 10px 15px; font-weight: bold; cursor: pointer; margin: 5px 0; border-radius: 4px; transition: 0.2s; }
+        button:hover { background: #ff3366; }
+        button.secundario { background: #444; color: white; }
+        button.sucesso { background: #00E676; color: #000; font-size: 16px; width: 100%; margin-bottom: 15px; padding: 15px; }
+        button.sucesso:hover { background: #00C853; }
+        input, textarea, select { width: 100%; padding: 10px; margin: 5px 0 15px; background: #333; color: white; border: 1px solid #555; box-sizing: border-box; }
+        .fila-item { background: #333; padding: 10px; margin-bottom: 10px; border-left: 3px solid #FD0041; display: flex; justify-content: space-between; align-items: center; }
+        .fila-item.ativa { border-left-color: #00E676; background: #223322; }
+        .texto-fila { max-width: 65%; word-wrap: break-word; }
+        .status-conexao { font-size: 12px; color: #aaa; margin-bottom: 15px; }
+        .conectado { color: #4CAF50; font-weight: bold; }
+        .player-box { background: #111; padding: 15px; border-radius: 6px; margin-bottom: 20px; border: 1px dashed #FD0041; text-align: center;}
+        .aviso-voz { color: #888; font-size: 14px; font-weight: bold; margin-top: 5px; }
+        
+        .secao-db { background: #001f3f; padding: 15px; border-radius: 6px; border-left: 4px solid #FD0041; margin-bottom: 20px; }
+        .filtros-sociais { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 15px; }
+        .filtros-sociais button { flex: 1; padding: 8px; font-size: 12px; background: #333; color: white; }
+        .filtros-sociais button.ativo { background: #FD0041; color: black; }
+        .post-historico { background: #111; padding: 10px; border-radius: 6px; margin-bottom: 10px; font-size: 13px; border-left: 3px solid #4CAF50; position: relative;}
+        .post-historico.corneteiro { border-left-color: #FD0041; }
+        .post-historico-header { display: flex; justify-content: space-between; color: #888; font-size: 11px; margin-bottom: 5px; padding-right: 25px;}
+        #listaHistorico { max-height: 250px; overflow-y: auto; padding-right: 5px; }
+        
+        .btn-lixeira { position: absolute; top: 8px; right: 8px; background: transparent; border: none; font-size: 14px; cursor: pointer; padding: 0; filter: grayscale(100%); transition: 0.2s;}
+        .btn-lixeira:hover { filter: grayscale(0%); transform: scale(1.2); }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h2>Controle da Transmissão</h2>
+        <div id="status" class="status-conexao">Conectando ao chat da Twitch nativamente...</div>
+
+        <div class="player-box">
+            <h4 style="margin-top: 0; color: #FD0041; margin-bottom: 5px;">Monitor de Áudio (Voz Feminina PT-PT)</h4>
+            <audio id="playerGoogle" controls style="width: 100%;"></audio>
+            <div id="avisoVoz" class="aviso-voz">Aguardando pergunta...</div>
+        </div>
+        
+        <button class="sucesso" onclick="proximaPergunta()">✔️ Respondido (Puxar Próxima)</button>
+
+        <div style="display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap;">
+            <button onclick="enviarEstado('Arthur veio responder perguntas na coletiva de imprensa.', 'INÍCIO', 'REPÓRTER DO CLUBE')">Iniciar Coletiva</button>
+            <button onclick="enviarEstado('Arthur encerrou a coletiva de imprensa e está voltando para o vestiário.', 'ENCERRAMENTO', 'REPÓRTER DO CLUBE')">Encerrar Coletiva</button>
+            <button class="secundario" onclick="esconderOverlay()">Tirar Coletiva da Tela</button>
+        </div>
+
+        <div class="secao-db">
+            <h3 style="margin-top: 0;">📱 Banco de Dados: Rede Social</h3>
+            <div class="filtros-sociais">
+                <button onclick="filtrarPosts('hoje')" id="btn-hoje" class="ativo">Hoje</button>
+                <button onclick="filtrarPosts('ontem')" id="btn-ontem">Ontem</button>
+                <button onclick="filtrarPosts('semana')" id="btn-semana">1 Semana</button>
+                <button onclick="filtrarPosts('mes')" id="btn-mes">1 Mês</button>
+                <button onclick="filtrarPosts('ano')" id="btn-ano">1 Ano</button>
+                <button onclick="filtrarPosts('tudo')" id="btn-tudo">Tudo</button>
+            </div>
+            <div id="listaHistorico"></div>
+        </div>
+
+        <hr style="border-color: #444;">
+
+        <h3>Fila de Perguntas (Coletiva Twitch)</h3>
+        <div id="filaContainer"></div>
+    </div>
+
+    <script>
+        const canal_broadcast = new BroadcastChannel('coletiva_arthur');
+        let fila = [];
+        let perguntaAtivaId = null; 
+        
+        const playerGoogle = document.getElementById('playerGoogle');
+        const avisoVoz = document.getElementById('avisoVoz');
+
+        // ==========================================
+        // BANCO DE DADOS LOCAL (REDE SOCIAL)
+        // ==========================================
+        let historicoPosts = JSON.parse(localStorage.getItem('smk_social_posts')) || [];
+
+        function salvarPost(nome, texto, tipo) {
+            const dataAtual = new Date();
+            const horaFormatada = dataAtual.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+            
+            const novoPost = {
+                id: Date.now(),
+                nome: nome,
+                texto: texto,
+                tipo: tipo,
+                horaFormatada: horaFormatada,
+                timestamp: dataAtual.getTime()
+            };
+
+            historicoPosts.unshift(novoPost); 
+            localStorage.setItem('smk_social_posts', JSON.stringify(historicoPosts));
+
+            canal_broadcast.postMessage({
+                acao: 'post_social',
+                id: novoPost.id, 
+                nome: nome,
+                texto: texto,
+                tipo: tipo,
+                hora: horaFormatada
+            });
+
+            const abaAtiva = document.querySelector('.filtros-sociais button.ativo').id.replace('btn-', '');
+            filtrarPosts(abaAtiva);
+        }
+
+        function deletarPost(idPost) {
+            historicoPosts = historicoPosts.filter(p => p.id !== idPost);
+            localStorage.setItem('smk_social_posts', JSON.stringify(historicoPosts));
+            canal_broadcast.postMessage({ acao: 'deletar_post', id: idPost });
+            const abaAtiva = document.querySelector('.filtros-sociais button.ativo').id.replace('btn-', '');
+            filtrarPosts(abaAtiva);
+        }
+
+        function filtrarPosts(periodo) {
+            document.querySelectorAll('.filtros-sociais button').forEach(b => b.classList.remove('ativo'));
+            document.getElementById('btn-' + periodo).classList.add('ativo');
+
+            const agora = new Date().getTime();
+            const umDia = 86400000;
+            const inicioHoje = new Date();
+            inicioHoje.setHours(0,0,0,0);
+            
+            let filtrados = [];
+
+            historicoPosts.forEach(post => {
+                let incluir = false;
+                if (periodo === 'tudo') incluir = true;
+                else if (periodo === 'hoje' && post.timestamp >= inicioHoje.getTime()) incluir = true;
+                else if (periodo === 'ontem' && post.timestamp >= (inicioHoje.getTime() - umDia) && post.timestamp < inicioHoje.getTime()) incluir = true;
+                else if (periodo === 'semana' && (agora - post.timestamp) <= (umDia * 7)) incluir = true;
+                else if (periodo === 'mes' && (agora - post.timestamp) <= (umDia * 30)) incluir = true;
+                else if (periodo === 'ano' && (agora - post.timestamp) <= (umDia * 365)) incluir = true;
+
+                if(incluir) filtrados.push(post);
+            });
+
+            renderizarHistorico(filtrados);
+        }
+
+        function renderizarHistorico(posts) {
+            const container = document.getElementById('listaHistorico');
+            container.innerHTML = '';
+            
+            if (posts.length === 0) {
+                container.innerHTML = '<div style="color: #888; text-align: center; padding: 20px;">Nenhum post neste período.</div>';
+                return;
+            }
+
+            posts.forEach(post => {
+                const dataReal = new Date(post.timestamp).toLocaleDateString('pt-BR');
+                const div = document.createElement('div');
+                div.className = `post-historico ${post.tipo === 'corneteiro' ? 'corneteiro' : ''}`;
+                div.innerHTML = `
+                    <button class="btn-lixeira" onclick="deletarPost(${post.id})" title="Apagar da Live e do Histórico">🗑️</button>
+                    <div class="post-historico-header">
+                        <span><strong>@${post.nome}</strong> ${post.tipo === 'corneteiro' ? '😡' : '👍'}</span>
+                        <span>${dataReal} às ${post.horaFormatada}</span>
+                    </div>
+                    <div>${post.texto}</div>
+                `;
+                container.appendChild(div);
+            });
+        }
+
+        filtrarPosts('hoje');
+
+        // ==========================================
+        // MOTOR DE VOZ: GOOGLE BLINDADO (dict-chrome-ex)
+        // ==========================================
+        function narrarTextoNoPainel(nome, pergunta) {
+            let perguntaLimpa = pergunta.replace(/(?:https?|ftp):\/\/[\n\S]+/g, 'link bloqueado');
+            let textoParaFalar = `A repórter ${nome} perguntou: ${perguntaLimpa}`;
+            if (textoParaFalar.length > 190) textoParaFalar = textoParaFalar.substring(0, 190) + "...";
+            
+            // Rota da extensão oficial do Google. Praticamente impossível ser bloqueada.
+            const urlGoogle = `https://translate.googleapis.com/translate_tts?client=dict-chrome-ex&ie=UTF-8&tl=pt-PT&q=${encodeURIComponent(textoParaFalar)}`;
+            
+            avisoVoz.style.color = '#00E676';
+            avisoVoz.innerText = "🎤 Repórter Falando...";
+            
+            playerGoogle.removeAttribute('src');
+            playerGoogle.load();
+            playerGoogle.src = urlGoogle;
+            
+            playerGoogle.play().catch(e => {
+                console.warn("Rota principal falhou, acionando motor nativo...", e);
+                // O Paraquedas: Se a URL falhar, o navegador lê sozinho pra não te deixar na mão.
+                window.speechSynthesis.cancel();
+                let msg = new SpeechSynthesisUtterance(textoParaFalar);
+                msg.lang = 'pt-PT';
+                window.speechSynthesis.speak(msg);
+                avisoVoz.style.color = '#ff9800';
+                avisoVoz.innerText = "⚠️ Rota de emergência ativada!";
+            });
+            
+            playerGoogle.onended = () => {
+                avisoVoz.style.color = '#888';
+                avisoVoz.innerText = "Aguardando pergunta...";
+            };
+        }
+
+        // ==========================================
+        // WEBSOCKET NATIVO (TWITCH)
+        // ==========================================
+        const canalTwitch = 'arthursmk';
+        const ws = new WebSocket('wss://irc-ws.chat.twitch.tv:443');
+
+        ws.onopen = () => {
+            document.getElementById('status').innerHTML = 'Status: <span class="conectado">Conectado (WebSocket Nativo)</span>';
+            ws.send('CAP REQ :twitch.tv/tags twitch.tv/commands');
+            const randomId = Math.floor(Math.random() * 100000);
+            ws.send('PASS SCHMOOPIIE');
+            ws.send(`NICK justinfan${randomId}`);
+            ws.send(`JOIN #${canalTwitch}`);
+        };
+
+        ws.onmessage = (evento) => {
+            const mensagemRaw = evento.data;
+            if (mensagemRaw.startsWith('PING')) { ws.send('PONG :tmi.twitch.tv'); return; }
+            if (mensagemRaw.includes('PRIVMSG')) {
+                const partes = mensagemRaw.split(' PRIVMSG ');
+                if(partes.length < 2) return;
+                const tags = partes[0];
+                const textoChat = partes[1].split(' :').slice(1).join(' :').trim();
+                
+                let nomeViewer = "Viewer";
+                const matchNome = tags.match(/display-name=([^;]+)/);
+                if (matchNome && matchNome[1]) nomeViewer = matchNome[1];
+
+                // 1. COLETIVA
+                if (textoChat.toLowerCase().startsWith('!pergunta ')) {
+                    const pergunta = textoChat.substring(10).trim();
+                    fila.push({ nome: nomeViewer, pergunta: pergunta, id: Date.now() });
+                    renderizarFila();
+                }
+
+                // 2. RUMORES
+                if (textoChat.toLowerCase().startsWith('!rumor ')) {
+                    const isModVIP = tags.includes('mod=1') || tags.includes('badges=broadcaster') || tags.includes('badges=moderator');
+                    if (isModVIP) {
+                        const rumorTexto = textoChat.substring(7).trim();
+                        canal_broadcast.postMessage({ acao: 'rumor', texto: rumorTexto });
+                    }
+                }
+
+                // 3. REDE SOCIAL
+                if (textoChat.toLowerCase().startsWith('!post ') || textoChat.toLowerCase().startsWith('!corneteiro ')) {
+                    const temPermissao = tags.includes('badges=broadcaster') || 
+                                         tags.includes('mod=1') || 
+                                         tags.includes('badges=moderator') || 
+                                         tags.includes('badges=vip') || 
+                                         tags.includes('vip=1') || 
+                                         tags.includes('badges=subscriber') || 
+                                         tags.includes('subscriber=1') || 
+                                         tags.includes('badges=founder');
+                    
+                    if (temPermissao) {
+                        let isCorneteiro = textoChat.toLowerCase().startsWith('!corneteiro ');
+                        let textoPost = isCorneteiro ? textoChat.substring(12).trim() : textoChat.substring(6).trim();
+                        salvarPost(nomeViewer, textoPost, isCorneteiro ? 'corneteiro' : 'normal');
+                    }
+                }
+            }
+        };
+
+        // ==========================================
+        // CONTROLES DE EXIBIÇÃO COLETIVA
+        // ==========================================
+        function mandarParaTela(id) {
+            const item = fila.find(q => q.id === id);
+            if (item) {
+                perguntaAtivaId = id; 
+                canal_broadcast.postMessage({ acao: 'mostrar', reporter: `Repórter [${item.nome}] perguntou:`, pergunta: `"${item.pergunta}"` });
+                narrarTextoNoPainel(item.nome, item.pergunta);
+                renderizarFila();
+            }
+        }
+        function proximaPergunta() {
+            if (perguntaAtivaId !== null) { fila = fila.filter(q => q.id !== perguntaAtivaId); perguntaAtivaId = null; }
+            if (fila.length > 0) mandarParaTela(fila[0].id);
+            else esconderOverlay();
+        }
+        function esconderOverlay() {
+            perguntaAtivaId = null;
+            canal_broadcast.postMessage({ acao: 'esconder' });
+            playerGoogle.pause(); playerGoogle.currentTime = 0;
+            avisoVoz.style.color = '#888'; avisoVoz.innerText = "Aguardando pergunta...";
+            renderizarFila();
+        }
+        function enviarEstado(mensagem, badge, reporter) {
+            perguntaAtivaId = null; 
+            canal_broadcast.postMessage({ acao: 'mostrar', reporter: reporter, pergunta: mensagem, badge: badge });
+            playerGoogle.pause(); avisoVoz.innerText = "Mensagem enviada."; renderizarFila();
+        }
+        function removerDaFila(id) {
+            fila = fila.filter(q => q.id !== id);
+            if (perguntaAtivaId === id) esconderOverlay(); 
+            renderizarFila();
+        }
+        function renderizarFila() {
+            const container = document.getElementById('filaContainer');
+            container.innerHTML = '';
+            if(fila.length === 0) { container.innerHTML = '<p style="color: #888;">Nenhuma pergunta na fila.</p>'; return; }
+            fila.forEach(item => {
+                const isAtiva = item.id === perguntaAtivaId;
+                const div = document.createElement('div');
+                div.className = 'fila-item ' + (isAtiva ? 'ativa' : '');
+                div.innerHTML = `<div class="texto-fila"><strong>${item.nome}</strong>: ${item.pergunta}</div>
+                    <div style="min-width: 150px; text-align: right;">
+                        <button onclick="mandarParaTela(${item.id})">${isAtiva ? 'Na Tela' : 'Mostrar'}</button>
+                        <button class="secundario" onclick="removerDaFila(${item.id})">X</button>
+                    </div>`;
+                container.appendChild(div);
+            });
+        }
+    </script>
+</body>
+</html>

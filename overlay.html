@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@800&family=Roboto:wght@400;700&display=swap');
+
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: 'Roboto', sans-serif;
+            color: white;
+            width: 100vw;
+            height: 100vh;
+        }
+
+        /* ----- LOWER THIRD DA COLETIVA ----- */
+        #lower-third {
+            position: absolute;
+            bottom: 60px; /* Deixa o espaço exato para a barra de rumores embaixo */
+            left: 60px;
+            width: 100%;
+            max-width: 1500px; 
+            transform: translateY(200%); 
+            transition: transform 0.6s cubic-bezier(0.25, 1, 0.5, 1);
+            filter: drop-shadow(0 15px 25px rgba(0,0,0,0.8));
+            z-index: 5;
+        }
+
+        #lower-third.show {
+            transform: translateY(0);
+        }
+
+        .header {
+            background-color: #FD0041;
+            color: #000;
+            font-family: 'Montserrat', sans-serif;
+            font-size: 32px; 
+            text-transform: uppercase;
+            padding: 12px 25px;
+            display: inline-block;
+            clip-path: polygon(0 0, 100% 0, 96% 100%, 0% 100%);
+            margin-bottom: -5px; 
+        }
+
+        .content {
+            background: rgba(15, 15, 15, 0.95);
+            border-left: 8px solid #FD0041; 
+            padding: 30px 40px; 
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .reporter-name {
+            color: #FD0041;
+            font-weight: 700;
+            font-size: 24px; 
+            text-transform: uppercase;
+            letter-spacing: 2px;
+        }
+
+        .question-text {
+            font-size: 46px; 
+            font-weight: 700;
+            line-height: 1.2;
+            word-wrap: break-word; 
+        }
+
+        /* ----- BARRA DE RUMORES (TICKER) ----- */
+        #ticker-bar {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 100vw;
+            height: 45px;
+            background-color: #001f3f; /* Azul escuro jornalístico */
+            display: flex;
+            align-items: center;
+            transform: translateY(100%);
+            transition: transform 0.5s cubic-bezier(0.25, 1, 0.5, 1);
+            z-index: 10;
+            box-shadow: 0 -2px 15px rgba(0,0,0,0.5);
+            font-family: 'Montserrat', sans-serif;
+            font-size: 22px;
+            text-transform: uppercase;
+        }
+
+        #ticker-bar.show {
+            transform: translateY(0);
+        }
+
+        .ticker-label {
+            background-color: #FD0041; /* Seu vermelho/rosa marca registrada */
+            color: black;
+            padding: 0 25px;
+            height: 100%;
+            display: flex;
+            align-items: center;
+            font-weight: 800;
+            z-index: 12;
+            box-shadow: 5px 0 15px rgba(0,0,0,0.5);
+        }
+
+        .ticker-wrapper {
+            flex-grow: 1;
+            height: 100%;
+            overflow: hidden;
+            position: relative;
+            background: rgba(0, 31, 63, 0.9);
+        }
+
+        .ticker-text {
+            display: inline-block;
+            white-space: nowrap;
+            padding-left: 100%; /* Começa escondido na direita */
+            line-height: 45px;
+            font-weight: 700;
+            will-change: transform;
+        }
+
+        @keyframes tickerScroll {
+            0% { transform: translateX(0); }
+            100% { transform: translateX(-100%); }
+        }
+
+        @keyframes glitch {
+            0% { transform: translate(0) }
+            20% { transform: translate(-4px, 4px) }
+            40% { transform: translate(-4px, -4px) }
+            60% { transform: translate(4px, 4px) }
+            80% { transform: translate(4px, -4px) }
+            100% { transform: translate(0) }
+        }
+        .glitch-effect { animation: glitch 0.3s ease-out; }
+    </style>
+</head>
+<body>
+
+    <div id="lower-third">
+        <div class="header" id="badge">Coletiva de Imprensa</div>
+        <div class="content">
+            <div class="reporter-name" id="reporter">Aguardando...</div>
+            <div class="question-text" id="question">Preparando para a coletiva.</div>
+        </div>
+    </div>
+
+    <div id="ticker-bar">
+        <div class="ticker-label">RUMOR</div>
+        <div class="ticker-wrapper">
+            <div class="ticker-text" id="ticker-text"></div>
+        </div>
+    </div>
+
+    <script>
+        const canal = new BroadcastChannel('coletiva_arthur');
+        
+        // Elementos da Coletiva
+        const lowerThird = document.getElementById('lower-third');
+        const reporterEl = document.getElementById('reporter');
+        const questionEl = document.getElementById('question');
+        const badgeEl = document.getElementById('badge');
+
+        // Elementos dos Rumores
+        const tickerBar = document.getElementById('ticker-bar');
+        const tickerTextEl = document.getElementById('ticker-text');
+        
+        let filaRumores = [];
+        let rodandoRumor = false;
+
+        // Função que controla a animação do letreiro
+        function puxarProximoRumor() {
+            if (filaRumores.length === 0) {
+                tickerBar.classList.remove('show');
+                rodandoRumor = false;
+                return;
+            }
+
+            rodandoRumor = true;
+            tickerBar.classList.add('show');
+            
+            const rumor = filaRumores.shift();
+            tickerTextEl.innerText = rumor;
+            
+            // Tira a animação antiga para resetar
+            tickerTextEl.style.animation = 'none';
+            void tickerTextEl.offsetWidth; // Força o navegador a recalcular
+            
+            // Calcula o tempo baseado no tamanho do texto (Base de 12 segundos + 0.1s por letra)
+            const tempoDePassagem = 12 + (rumor.length * 0.1);
+            
+            tickerTextEl.style.animation = `tickerScroll ${tempoDePassagem}s linear forwards`;
+        }
+
+        // Quando o texto terminar de sumir pela esquerda, puxa o próximo!
+        tickerTextEl.addEventListener('animationend', () => {
+            puxarProximoRumor();
+        });
+
+        canal.onmessage = (evento) => {
+            const dados = evento.data;
+
+            // Controle da Coletiva
+            if (dados.acao === 'esconder') {
+                lowerThird.classList.remove('show');
+            }
+            else if (dados.acao === 'mostrar') {
+                reporterEl.innerText = dados.reporter;
+                questionEl.innerText = dados.pergunta;
+                badgeEl.innerText = dados.badge || "COLETIVA DE IMPRENSA";
+                
+                lowerThird.classList.remove('glitch-effect');
+                void lowerThird.offsetWidth; 
+                lowerThird.classList.add('glitch-effect');
+                lowerThird.classList.add('show');
+            }
+            // Controle dos Rumores
+            else if (dados.acao === 'rumor') {
+                filaRumores.push(dados.texto);
+                if (!rodandoRumor) {
+                    puxarProximoRumor();
+                }
+            }
+        };
+    </script>
+</body>
+</html>

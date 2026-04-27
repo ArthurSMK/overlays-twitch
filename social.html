@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;800&family=Roboto:wght@400;700&display=swap');
+
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: 'Roboto', sans-serif;
+            color: white;
+            width: 100vw;
+            height: 100vh;
+        }
+
+        #phone-container {
+            position: absolute;
+            top: 50%;
+            right: 80px; 
+            transform: translateY(-50%);
+            width: 520px; 
+            height: 85vh; 
+            background: rgba(10, 10, 10, 0.85);
+            backdrop-filter: blur(12px);
+            border: 2px solid #222;
+            border-top: 6px solid #FD0041;
+            border-radius: 25px;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.9), inset 0 0 20px rgba(253, 0, 65, 0.15);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .app-header {
+            background: #111;
+            padding: 20px;
+            text-align: center;
+            border-bottom: 2px solid #333;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.6);
+            z-index: 10;
+        }
+
+        .app-title {
+            font-family: 'Montserrat', sans-serif;
+            font-weight: 800;
+            font-size: 28px; 
+            letter-spacing: 3px;
+            color: #FD0041;
+            margin-bottom: 10px;
+        }
+
+        .filter-container {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .date-picker {
+            background: #222;
+            color: #fff;
+            border: 1px solid #FD0041;
+            padding: 8px 15px;
+            border-radius: 8px;
+            font-family: 'Montserrat', sans-serif;
+            font-weight: 600;
+            font-size: 14px;
+            outline: none;
+            cursor: pointer;
+            color-scheme: dark; 
+        }
+
+        #feed {
+            flex-grow: 1;
+            padding: 25px;
+            overflow-y: auto; 
+            display: flex;
+            flex-direction: column;
+            gap: 25px; 
+            scroll-behavior: smooth;
+        }
+
+        #feed::-webkit-scrollbar { width: 8px; }
+        #feed::-webkit-scrollbar-track { background: rgba(0, 0, 0, 0.3); border-radius: 10px; }
+        #feed::-webkit-scrollbar-thumb { background: #FD0041; border-radius: 10px; }
+
+        .post {
+            background: #1a1a1a;
+            border-radius: 16px;
+            padding: 25px;
+            border-left: 6px solid #4CAF50; 
+            box-shadow: 0 8px 25px rgba(0,0,0,0.4);
+            transform: translateX(120%); 
+            animation: slideIn 0.6s cubic-bezier(0.25, 1, 0.5, 1) forwards;
+            flex-shrink: 0;
+        }
+
+        .post.corneteiro {
+            border-left: 6px solid #FD0041; 
+            background: linear-gradient(145deg, #1a1a1a 70%, rgba(253, 0, 65, 0.15) 100%);
+        }
+
+        @keyframes slideIn { to { transform: translateX(0); } }
+        
+        /* Animação nova para quando você deletar o post */
+        @keyframes fadeOut { 
+            to { opacity: 0; transform: scale(0.8); margin-bottom: -100px; padding: 0; height: 0; } 
+        }
+
+        .post-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; }
+        .user-info { display: flex; align-items: center; gap: 15px; }
+        .avatar { width: 55px; height: 55px; background: #333; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 22px; color: #fff; font-family: 'Montserrat', sans-serif; border: 2px solid #555; }
+        .username { font-weight: 700; font-size: 20px; }
+        .post-time { font-size: 14px; color: #888; margin-top: 3px; }
+        .badge-corneteiro { background: #FD0041; color: #000; font-size: 13px; font-weight: 800; padding: 5px 10px; border-radius: 6px; text-transform: uppercase; letter-spacing: 1px; }
+        .post-body { font-size: 22px; line-height: 1.5; margin-bottom: 20px; word-wrap: break-word; }
+        .post-footer { display: flex; justify-content: space-between; border-top: 1px solid #333; padding-top: 15px; color: #aaa; font-size: 18px; font-weight: 600; }
+        .action { display: flex; align-items: center; gap: 8px; }
+        .action svg { width: 24px; height: 24px; fill: currentColor; }
+        .action.likes { color: #FD0041; }
+    </style>
+</head>
+<body>
+
+    <div id="phone-container">
+        <div class="app-header">
+            <div class="app-title">LIVE FEED</div>
+            <div class="filter-container">
+                <input type="date" id="date-picker" class="date-picker">
+            </div>
+        </div>
+        <div id="feed"></div>
+    </div>
+
+    <script>
+        const canal = new BroadcastChannel('coletiva_arthur');
+        const feed = document.getElementById('feed');
+        const datePicker = document.getElementById('date-picker');
+
+        const hoje = new Date();
+        const ano = hoje.getFullYear();
+        const mes = String(hoje.getMonth() + 1).padStart(2, '0');
+        const dia = String(hoje.getDate()).padStart(2, '0');
+        datePicker.value = `${ano}-${mes}-${dia}`;
+
+        const iconHeart = `<svg viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>`;
+        const iconComment = `<svg viewBox="0 0 24 24"><path d="M21.99 4c0-1.1-.89-2-1.99-2H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h14l4 4-.01-18zM18 14H6v-2h12v2zm0-3H6V9h12v2zm0-3H6V6h12v2z"/></svg>`;
+        const iconShare = `<svg viewBox="0 0 24 24"><path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92 1.61 0 2.92-1.31 2.92-2.92s-1.31-2.92-2.92-2.92z"/></svg>`;
+
+        function getStats(id) {
+            return { likes: (id % 485) + 15, comments: (id % 78) + 2 };
+        }
+
+        function animarNumero(elemento, alvo, duracao) {
+            let inicio = 0;
+            const incremento = alvo / (duracao / 16); 
+            const timer = setInterval(() => {
+                inicio += incremento;
+                if (inicio >= alvo) {
+                    elemento.innerText = alvo;
+                    clearInterval(timer);
+                } else {
+                    elemento.innerText = Math.floor(inicio);
+                }
+            }, 16);
+        }
+
+        function renderizarPost(dados, isNovo = false) {
+            const postEl = document.createElement('div');
+            
+            // O ID É ADICIONADO AQUI PARA PODERMOS DELETAR DEPOIS
+            postEl.id = `post-${dados.id}`; 
+            
+            postEl.className = `post ${dados.tipo === 'corneteiro' ? 'corneteiro' : ''}`;
+            
+            if (!isNovo) {
+                postEl.style.animation = 'none';
+                postEl.style.transform = 'translateX(0)';
+            }
+
+            const letraAvatar = dados.nome.charAt(0).toUpperCase();
+            const corBadge = dados.tipo === 'corneteiro' ? '<div class="badge-corneteiro">Corneteiro</div>' : '';
+            const stats = getStats(dados.id || Date.now());
+
+            postEl.innerHTML = `
+                <div class="post-header">
+                    <div class="user-info">
+                        <div class="avatar">${letraAvatar}</div>
+                        <div>
+                            <div class="username">${dados.nome}</div>
+                            <div class="post-time">${dados.hora || dados.horaFormatada}</div>
+                        </div>
+                    </div>
+                    ${corBadge}
+                </div>
+                <div class="post-body">${dados.texto}</div>
+                <div class="post-footer">
+                    <div class="action likes">${iconHeart} <span class="like-count">${isNovo ? 0 : stats.likes}</span></div>
+                    <div class="action">${iconComment} <span class="comment-count">${isNovo ? 0 : stats.comments}</span></div>
+                    <div class="action">${iconShare}</div>
+                </div>
+            `;
+
+            if (isNovo) {
+                feed.prepend(postEl);
+                animarNumero(postEl.querySelector('.like-count'), stats.likes, 1500);
+                animarNumero(postEl.querySelector('.comment-count'), stats.comments, 1000);
+            } else {
+                feed.appendChild(postEl); 
+            }
+        }
+
+        function carregarHistorico(dataBuscada) {
+            feed.innerHTML = ''; 
+            let historico = JSON.parse(localStorage.getItem('smk_social_posts')) || [];
+            let filtrados = historico.filter(post => {
+                let dataPost = new Date(post.timestamp);
+                let y = dataPost.getFullYear();
+                let m = String(dataPost.getMonth() + 1).padStart(2, '0');
+                let d = String(dataPost.getDate()).padStart(2, '0');
+                return `${y}-${m}-${d}` === dataBuscada;
+            });
+
+            if (filtrados.length === 0) {
+                feed.innerHTML = '<div style="text-align:center; color:#888; font-size: 18px; margin-top: 50px; font-weight: bold;">Nenhum post nesta data.</div>';
+                return;
+            }
+
+            filtrados.forEach(post => { renderizarPost(post, false); });
+        }
+
+        carregarHistorico(datePicker.value);
+
+        datePicker.addEventListener('change', (e) => { carregarHistorico(e.target.value); });
+
+        canal.onmessage = (evento) => {
+            const dados = evento.data;
+            
+            // 1. Recebe post novo
+            if (dados.acao === 'post_social') {
+                const dataHoje = `${new Date().getFullYear()}-${String(new Date().getMonth()+1).padStart(2,'0')}-${String(new Date().getDate()).padStart(2,'0')}`;
+                if (datePicker.value === dataHoje) {
+                    if (feed.innerHTML.includes('Nenhum post')) feed.innerHTML = '';
+                    dados.id = dados.id || Date.now();
+                    renderizarPost(dados, true);
+                }
+            }
+
+            // 2. Recebe a ordem de DELETAR o post da tela!
+            if (dados.acao === 'deletar_post') {
+                const postDeletado = document.getElementById(`post-${dados.id}`);
+                if (postDeletado) {
+                    // Toca a animação de encolher e sumir, depois remove o HTML
+                    postDeletado.style.animation = 'fadeOut 0.4s ease-in forwards';
+                    setTimeout(() => {
+                        if(postDeletado.parentNode) postDeletado.parentNode.removeChild(postDeletado);
+                    }, 400);
+                }
+            }
+        };
+    </script>
+</body>
+</html>
